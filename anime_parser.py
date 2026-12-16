@@ -145,8 +145,11 @@ def clear_files(json_filename, csv_filename):
     # Очищаем JSON файл
     open(json_filename, 'w').close()
 
-    # Очищаем CSV файл
-    open(csv_filename, 'w').close()
+    # Очищаем CSV файл и пишем заголовки.
+    # utf-8-sig добавляет в начало метку BOM, по ней Excel понимает,
+    # что файл в UTF-8, и правильно показывает русский текст.
+    with open(csv_filename, 'w', newline='', encoding='utf-8-sig') as file:
+        csv.writer(file).writerow(['#', 'Title', 'Genres', 'Description', 'URL'])
 
 def collect_all_anime_data(num_pages, json_filename, csv_filename):
     # Очищаем файлы перед началом сбора данных
@@ -154,7 +157,6 @@ def collect_all_anime_data(num_pages, json_filename, csv_filename):
 
     all_anime_data = []
 
-    csv_file_exists = os.path.exists(csv_filename)
     for page in range(1, num_pages + 1):
         print(f"Соединение со страницей {page}...")
         page_content = fetch_page_data(page)
@@ -177,12 +179,7 @@ def collect_all_anime_data(num_pages, json_filename, csv_filename):
         # Записываем данные в CSV файл постранично
         with open(csv_filename, 'a', newline='', encoding='utf-8') as file:
             writer = csv.writer(file)
-            
-            # Записываем заголовки только если файл пуст
-            if not csv_file_exists:
-                writer.writerow(['#', 'Title', 'Genres', 'Description', 'URL'])
-                csv_file_exists = True
-            
+
             # Записываем данные текущей страницы
             start_index = len(all_anime_data) - len(page_data) + 1
             for i, anime in enumerate(page_data, start=start_index):

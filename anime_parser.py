@@ -1,9 +1,91 @@
+import hashlib
+import os
+import subprocess
+import sys
+
+
+# --- Автоматическая подготовка окружения (только стандартная библиотека) ---
+# При запуске скрипт сам создаёт папку venv рядом с собой (или пересоздаёт её,
+# если она сломана, например скопирована с другого компьютера), ставит туда
+# библиотеки из requirements.txt и перезапускает себя уже из venv.
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+VENV_DIR = os.path.join(BASE_DIR, "venv")
+REQUIREMENTS = os.path.join(BASE_DIR, "requirements.txt")
+REQUIREMENTS_MARKER = os.path.join(VENV_DIR, ".requirements.sha256")
+
+
+def venv_python():
+    if os.name == "nt":
+        return os.path.join(VENV_DIR, "Scripts", "python.exe")
+    return os.path.join(VENV_DIR, "bin", "python")
+
+
+def running_in_project_venv():
+    return os.path.normcase(os.path.realpath(sys.prefix)) == os.path.normcase(os.path.realpath(VENV_DIR))
+
+
+def venv_works(python):
+    if not os.path.exists(python):
+        return False
+    try:
+        result = subprocess.run([python, "-c", "import sys"], capture_output=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
+def requirements_hash():
+    with open(REQUIREMENTS, "rb") as file:
+        return hashlib.sha256(file.read()).hexdigest()
+
+
+def ensure_venv():
+    python = venv_python()
+
+    if not venv_works(python):
+        print("Первый запуск: создаю виртуальное окружение venv...", flush=True)
+        subprocess.check_call([sys.executable, "-m", "venv", "--clear", VENV_DIR])
+
+    wanted = requirements_hash()
+    try:
+        with open(REQUIREMENTS_MARKER, encoding="utf-8") as file:
+            installed = file.read().strip()
+    except OSError:
+        installed = None
+
+    if installed != wanted:
+        print("Устанавливаю библиотеки (нужен интернет, это займёт минуту)...", flush=True)
+        subprocess.check_call([python, "-m", "pip", "install", "--disable-pip-version-check",
+                               "-q", "-r", REQUIREMENTS])
+        with open(REQUIREMENTS_MARKER, "w", encoding="utf-8") as file:
+            file.write(wanted)
+
+    return python
+
+
+if __name__ == "__main__":
+    try:
+        project_python = ensure_venv()
+    except (subprocess.CalledProcessError, OSError) as error:
+        print(f"\nНе получилось подготовить окружение: {error}")
+        print("Проверьте подключение к интернету и запустите программу ещё раз.")
+        sys.exit(1)
+
+    if not running_in_project_venv():
+        try:
+            sys.exit(subprocess.call([project_python, os.path.abspath(__file__), *sys.argv[1:]]))
+        except KeyboardInterrupt:
+            sys.exit(130)
+
+
+# --- Парсер ---
+
 from bs4 import BeautifulSoup
 from random import uniform
 import requests
 import json
 import csv
-import os
 import time
 
 
@@ -109,7 +191,15 @@ def collect_all_anime_data(num_pages, json_filename, csv_filename):
         time.sleep(uniform(0.2, 0.4))  # Задержка между запросами(антибот), можно менять
 
 # Запуск сбора данных
-try:
-    collect_all_anime_data(1000, "anime-data/anime.json", "anime-data/anime.csv")
-except requests.exceptions.HTTPError:
-    print(f"Конец списка.")
+if __name__ == "__main__":
+    data_dir = os.path.join(BASE_DIR, "anime-data")
+    try:
+        collect_all_anime_data(1000, os.path.join(data_dir, "anime.json"), os.path.join(data_dir, "anime.csv"))
+    except requests.exceptions.HTTPError:
+        print("Конец списка.")
+    except requests.exceptions.ConnectionError:
+        print("\nНет соединения с сайтом. Проверьте интернет и запустите ещё раз.")
+        sys.exit(1)
+    except KeyboardInterrupt:
+        print("\nОстановлено.")
+    print(f"\nДанные сохранены в папке: {data_dir}")
